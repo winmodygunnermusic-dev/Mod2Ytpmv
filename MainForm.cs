@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Drawing;
+using System.IO;
 using System.Windows.Forms;
 
 public class MainForm : Form {
@@ -9,7 +10,7 @@ public class MainForm : Form {
     TextBox[] paths = new TextBox[5];
     NumericUpDown[] tunes = new NumericUpDown[5];
     CheckBox module = new CheckBox(), voices = new CheckBox();
-    Button open = new Button(), render = new Button();
+    Button open = new Button(), render = new Button(), folder = new Button(), visuals = new Button();
     ProgressBar bar = new ProgressBar();
     BackgroundWorker worker = new BackgroundWorker();
 
@@ -26,7 +27,9 @@ public class MainForm : Form {
         grid.Columns.Add(role);
         for (int i = 0; i < 3; i++) grid.Columns[i].ReadOnly = true;
         Controls.Add(grid);
-        Controls.Add(new Label { Text = "Source clip for each part", Left = 12, Top = 290, Width = 300 });
+        Controls.Add(new Label { Text = "Source clips", Left = 12, Top = 290, Width = 100 });
+        Place(folder, "Auto clips from folder...", 120, 284, 180);
+        Place(visuals, "Auto visuals", 308, 284, 110);
         Controls.Add(new Label { Text = "Tune (semitones)", Left = 605, Top = 290, Width = 110 });
         for (int i = 0; i < 5; i++) {
             int y = 316 + i * 30;
@@ -46,6 +49,17 @@ public class MainForm : Form {
         Controls.Add(module); Controls.Add(voices);
         Place(render, "Render MP4...", 578, 474, 130); render.Enabled = false;
         bar.SetBounds(12, 515, 696, 24); Controls.Add(bar);
+
+        folder.Click += (s, e) => {
+            using (var d = new FolderBrowserDialog { Description = "Folder of source clips" })
+                if (d.ShowDialog() == DialogResult.OK) Fill((p, t) => Auto.FromFolder(d.SelectedPath, p, t));
+        };
+        visuals.Click += (s, e) => Fill(Auto.Visuals);
+        Shown += (s, e) => {
+            foreach (var file in new[] { "ffmpeg.exe", "libopenmpt.dll" })
+                if (!File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, file)))
+                    MessageBox.Show(file + " is missing from the program folder. See TUTORIAL.md.");
+        };
 
         open.Click += (s, e) => {
             using (var d = new OpenFileDialog { Filter = "Tracker modules|*.mod;*.xm;*.it;*.s3m;*.mptm|All files|*.*" }) {
@@ -85,8 +99,17 @@ public class MainForm : Form {
         };
         FormClosing += (s, e) => { if (worker.IsBusy) e.Cancel = true; };
     }
+    void Fill(Action<string[], int[]> source) {
+        var p = new string[5]; var t = new int[5];
+        try {
+            UseWaitCursor = true; Busy(true); Application.DoEvents();
+            source(p, t);
+            for (int i = 0; i < 5; i++) { paths[i].Text = p[i]; tunes[i].Value = t[i]; }
+        } catch (Exception ex) { MessageBox.Show(ex.Message); }
+        finally { UseWaitCursor = false; Busy(false); }
+    }
     void Place(Button b, string text, int x, int y, int w) { b.Text = text; b.SetBounds(x, y, w, 27); Controls.Add(b); }
-    void Busy(bool on) { open.Enabled = render.Enabled = grid.Enabled = !on; }
+    void Busy(bool on) { open.Enabled = grid.Enabled = folder.Enabled = visuals.Enabled = !on; render.Enabled = !on && song != null; }
 
     [STAThread]
     static void Main() { Application.EnableVisualStyles(); Application.Run(new MainForm()); }
